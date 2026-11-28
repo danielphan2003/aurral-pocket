@@ -11,10 +11,20 @@ useCoreDependencies()
 useDefaultAndroidSdkVersions()
 useExpoPublishing()
 
+// ShazamKit for Android is distributed by Apple as an auth-gated .aar placed in
+// modules/shazam/android/libs/. Without an .aar, the module compiles a stub
+// that reports Shazam unavailable so standalone Android builds succeed.
+def hasShazamAar = !fileTree(dir: "libs", include: ["*.aar"]).isEmpty()
+
 android {
   namespace "expo.modules.shazam"
   defaultConfig {
     minSdkVersion 24
+  }
+  sourceSets {
+    main {
+      java.srcDirs += hasShazamAar ? "src/shazam/java" : "src/stub/java"
+    }
   }
   lintOptions {
     abortOnError false
@@ -33,16 +43,18 @@ repositories {
 }
 
 dependencies {
-  implementation fileTree(dir: "libs", include: ["*.aar"])
+  if (hasShazamAar) {
+    implementation fileTree(dir: "libs", include: ["*.aar"])
 
-  // Transitive dependencies the ShazamKit Android SDK relies on (the flatDir
-  // .aar carries no POM, so they're declared explicitly).
-  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
-  implementation "com.squareup.okhttp3:okhttp:4.12.0"
-  // Retrofit follows Apple's ShazamKit for Android setup page. Never go below
-  // 2.10.0: release builds shrink with R8 full mode, and older Retrofit rules
-  // let R8 strip the Continuation type that ShazamKit's suspend match call
-  // reads, which fails every match with MATCH_ATTEMPT_FAILED.
-  implementation "com.squareup.retrofit2:retrofit:2.11.0"
-  implementation "com.squareup.retrofit2:converter-gson:2.11.0"
+    // Transitive dependencies the ShazamKit Android SDK relies on (the flatDir
+    // .aar carries no POM, so they're declared explicitly).
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    // Retrofit follows Apple's ShazamKit for Android setup page. Never go below
+    // 2.10.0: release builds shrink with R8 full mode, and older Retrofit rules
+    // let R8 strip the Continuation type that ShazamKit's suspend match call
+    // reads, which fails every match with MATCH_ATTEMPT_FAILED.
+    implementation "com.squareup.retrofit2:retrofit:2.11.0"
+    implementation "com.squareup.retrofit2:converter-gson:2.11.0"
+  }
 }
