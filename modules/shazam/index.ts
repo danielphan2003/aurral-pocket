@@ -16,6 +16,8 @@ export type {
 } from "./src/Shazam.types";
 
 type ShazamNativeModule = {
+  /** Explicit availability flag set to false by the Android stub build. */
+  isAvailable?: boolean;
   /**
    * Begin listening on the microphone and matching against the Shazam catalog.
    * Resolves once capture has started; results arrive via `onMatch` /
@@ -33,11 +35,12 @@ type ShazamNativeModule = {
 
 const ShazamModule = requireOptionalNativeModule<ShazamNativeModule>("Shazam");
 
-/** True when the native module is linked (false on web / Expo Go). */
-export const isShazamAvailable = ShazamModule != null;
+/** True when the native module is linked and backed by ShazamKit (false on web, Expo Go, or stub builds). */
+export const isShazamAvailable =
+  ShazamModule != null && ShazamModule.isAvailable !== false;
 
 export function startListening(developerToken: string | null): Promise<void> {
-  if (!ShazamModule) {
+  if (!isShazamAvailable || !ShazamModule) {
     return Promise.reject(
       new Error("ShazamKit is not available on this platform"),
     );

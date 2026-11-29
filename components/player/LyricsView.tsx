@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
   ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
+  Text as RNText,
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
@@ -13,9 +14,16 @@ import Animated, { useReducedMotion } from "react-native-reanimated";
 import { usePlayerColors } from "@/components/player/player-colors";
 import { Text } from "@/components/ui/Text";
 import { Fonts } from "@/constants/theme";
-import { useActiveLyricLine } from "@/hooks/player/use-active-lyric-line";
+import { useLyricPlaybackPosition } from "@/hooks/player/use-active-lyric-line";
+import {
+  activeWordIndex,
+  hasWordTiming,
+  isLineWithinWindow,
+  primaryAgentOf,
+  wordProgress,
+} from "@/lib/player/lyrics";
 import { seekTo } from "@/lib/player/player";
-import type { LyricLine, Lyrics } from "@/lib/types/lyrics";
+import type { LyricLine, Lyrics, LyricWord } from "@/lib/types/lyrics";
 
 const GUTTER = 16;
 /** Where the sung line sits, as a share of the view's height from the top. */
@@ -23,11 +31,18 @@ const LINE_ANCHOR = 0.3;
 /** How long after a scroll by hand the view goes back to the sung line. */
 const FOLLOW_RESUME_MS = 3000;
 const INACTIVE_OPACITY = 0.35;
+const BG_ACTIVE_OPACITY = 0.9;
+const UPCOMING_WORD_OPACITY = 0.42;
+const ACTIVE_WORD_BASE_OPACITY = 0.78;
 const LINE_FADE = {
   transitionProperty: "opacity",
   transitionDuration: 250,
   transitionTimingFunction: "ease-out",
 } as const;
+
+function secondaryTrackOf(line: LyricLine) {
+  return line.translation || line.pronunciation || null;
+}
 
 /** `lyrics` is null while they load. */
 export function LyricsView({
@@ -49,15 +64,83 @@ export function LyricsView({
     );
   }
   if (!lyrics.synced) {
+    return <PlainLyrics lines={lyrics.lines} />;
+  }
+  const enhanced = Boolean(lyrics.enhanced) || hasWordTiming(lyrics.lines);
+  return (
+    <SyncedLyrics trackId={trackId} lines={lyrics.lines} enhanced={enhanced} />
+  );
+}
+
+/** Unsynced lyrics, preserving single-block text when no extra tracks exist. */
+function PlainLyrics({ lines }: { lines: LyricLine[] }) {
+  const colors = usePlayerColors();
+  const primaryAgent = useMemo(() => primaryAgentOf(lines), [lines]);
+  const hasRichLines = useMemo(
+    () =>
+      primaryAgent !== null ||
+      lines.some((line) => Boolean(secondaryTrackOf(line) || line.bg)),
+    [lines, primaryAgent],
+  );
+
+  if (!hasRichLines) {
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <Text style={[styles.plainText, { color: colors.text }]}>
-          {lyrics.lines.map((line) => line.value).join("\n")}
+          {lines.map((line) => line.value).join("\n")}
         </Text>
       </ScrollView>
     );
   }
-  return <SyncedLyrics trackId={trackId} lines={lyrics.lines} />;
+
+  return (
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+      {lines.map((line, index) => {
+        const secondaryText = secondaryTrackOf(line);
+        const isSecondary = Boolean(
+          primaryAgent &&
+          line.agent?.trim() &&
+          line.agent.trim() !== primaryAgent,
+        );
+        if (!line.value && !secondaryText) {
+          return <View key={index} style={styles.plainGap} />;
+        }
+        return (
+          <View
+            key={index}
+            style={[
+              styles.plainRow,
+              primaryAgent !== null &&
+                (isSecondary ? styles.duetSecondaryRow : styles.duetPrimaryRow),
+            ]}
+          >
+            {line.value ? (
+              <Text
+                style={[
+                  line.bg ? styles.bgPlainText : styles.plainText,
+                  isSecondary && styles.rightAlignedText,
+                  { color: line.bg ? colors.subtle : colors.text },
+                ]}
+              >
+                {line.value}
+              </Text>
+            ) : null}
+            {secondaryText ? (
+              <Text
+                style={[
+                  styles.secondaryLine,
+                  isSecondary && styles.rightAlignedText,
+                  { color: colors.subtle },
+                ]}
+              >
+                {secondaryText}
+              </Text>
+            ) : null}
+          </View>
+        );
+      })}
+    </ScrollView>
+  );
 }
 
 /**
@@ -67,14 +150,21 @@ export function LyricsView({
 function SyncedLyrics({
   trackId,
   lines,
+  enhanced,
 }: {
   trackId: string;
   lines: LyricLine[];
+  enhanced: boolean;
 }) {
   const colors = usePlayerColors();
   const reduceMotion = useReducedMotion();
   const { height: windowHeight } = useWindowDimensions();
-  const active = useActiveLyricLine(trackId, lines);
+  const { active, positionMs } = useLyricPlaybackPosition(
+    trackId,
+    lines,
+    enhanced,
+  );
+  const primaryAgent = useMemo(() => primaryAgentOf(lines), [lines]);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const viewportHeight = useRef(0);
   const lineTops = useRef<number[]>([]);
@@ -166,35 +256,151 @@ function SyncedLyrics({
       }}
       onMomentumScrollEnd={resumeAfterScroll}
     >
-      {lines.map((line, index) => (
-        <Animated.View
-          // Lines have no ids, and the list never reorders.
-          key={index}
-          onLayout={(event: LayoutChangeEvent) => {
-            lineTops.current[index] = event.nativeEvent.layout.y;
-            placeOnce();
-          }}
-          style={[
-            LINE_FADE,
-            { opacity: index === active ? 1 : INACTIVE_OPACITY },
-          ]}
-        >
-          <Pressable
-            onPress={() => playFromLine(line)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: index === active }}
-            accessibilityHint="Plays from this line"
-            // A gap between sung lines, which a screen reader passes over.
-            aria-hidden={!line.value}
-            style={({ pressed }) => pressed && styles.pressedLine}
+      {lines.map((line, index) => {
+        const isPrimaryActive = index === active;
+        const isSimultaneousActive =
+          enhanced && isLineWithinWindow(line, positionMs);
+        const isLineActive = isPrimaryActive || isSimultaneousActive;
+        const isSecondary = Boolean(
+          primaryAgent &&
+          line.agent?.trim() &&
+          line.agent.trim() !== primaryAgent,
+        );
+        const secondaryText = secondaryTrackOf(line);
+        const hasWords = (line.words?.length ?? 0) > 0;
+        const activeOpacity = line.bg ? BG_ACTIVE_OPACITY : 1;
+
+        return (
+          <Animated.View
+            // Lines have no ids, and the list never reorders.
+            key={index}
+            onLayout={(event: LayoutChangeEvent) => {
+              lineTops.current[index] = event.nativeEvent.layout.y;
+              placeOnce();
+            }}
+            style={[
+              !reduceMotion && LINE_FADE,
+              { opacity: isLineActive ? activeOpacity : INACTIVE_OPACITY },
+            ]}
           >
-            <Text style={[styles.syncedLine, { color: colors.text }]}>
-              {line.value || "♪"}
-            </Text>
-          </Pressable>
-        </Animated.View>
-      ))}
+            <Pressable
+              onPress={() => playFromLine(line)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isLineActive }}
+              accessibilityHint="Plays from this line"
+              // A gap between sung lines, which a screen reader passes over.
+              aria-hidden={!line.value && !secondaryText}
+              style={({ pressed }) => [
+                line.bg ? styles.bgLineButton : styles.lineButton,
+                primaryAgent !== null &&
+                  (isSecondary
+                    ? styles.duetSecondaryRow
+                    : styles.duetPrimaryRow),
+                pressed && styles.pressedLine,
+              ]}
+            >
+              <Text
+                style={[
+                  line.bg ? styles.bgSyncedLine : styles.syncedLine,
+                  isSecondary && styles.rightAlignedText,
+                  { color: colors.text },
+                ]}
+              >
+                {hasWords && line.words ? (
+                  <WordSpans
+                    words={line.words}
+                    active={isLineActive}
+                    positionMs={positionMs}
+                    reduceMotion={reduceMotion}
+                    textColor={colors.text}
+                    accentColor={colors.brand}
+                  />
+                ) : (
+                  line.value || "♪"
+                )}
+              </Text>
+              {secondaryText ? (
+                <Text
+                  style={[
+                    styles.secondaryLine,
+                    isSecondary && styles.rightAlignedText,
+                    {
+                      color: isLineActive ? colors.subtle : colors.text,
+                      opacity: isLineActive ? 0.9 : 0.75,
+                    },
+                  ]}
+                >
+                  {secondaryText}
+                </Text>
+              ) : null}
+            </Pressable>
+          </Animated.View>
+        );
+      })}
     </ScrollView>
+  );
+}
+
+/**
+ * Nested `<Text>` spans for word-by-word karaoke highlighting. Keeps exact
+ * whitespace from `word.value` and lets React Native wrap lines naturally.
+ */
+function WordSpans({
+  words,
+  active,
+  positionMs,
+  reduceMotion,
+  textColor,
+  accentColor,
+}: {
+  words: readonly LyricWord[];
+  active: boolean;
+  positionMs: number;
+  reduceMotion: boolean;
+  textColor: string;
+  accentColor: string;
+}) {
+  if (!active) {
+    return (
+      <>
+        {words.map((word, index) => (
+          <RNText key={index} style={{ color: textColor }}>
+            {word.value}
+          </RNText>
+        ))}
+      </>
+    );
+  }
+
+  const currentWord = activeWordIndex(words, positionMs);
+  return (
+    <>
+      {words.map((word, index) => {
+        const isCurrent = index === currentWord;
+        const progress = wordProgress(word, positionMs);
+        const isPast = !isCurrent && progress >= 1;
+        const opacity = isCurrent
+          ? reduceMotion
+            ? 1
+            : ACTIVE_WORD_BASE_OPACITY +
+              (1 - ACTIVE_WORD_BASE_OPACITY) * progress
+          : isPast
+            ? 1
+            : UPCOMING_WORD_OPACITY;
+
+        return (
+          <RNText
+            key={index}
+            style={{
+              color: isCurrent ? accentColor : textColor,
+              opacity,
+            }}
+          >
+            {word.value}
+          </RNText>
+        );
+      })}
+    </>
   );
 }
 
@@ -212,11 +418,36 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 24,
   },
+  lineButton: {
+    paddingVertical: 8,
+  },
+  bgLineButton: {
+    paddingVertical: 4,
+  },
   syncedLine: {
     ...Fonts.bold,
     fontSize: 24,
     lineHeight: 31,
-    paddingVertical: 8,
+  },
+  bgSyncedLine: {
+    ...Fonts.semiBold,
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  secondaryLine: {
+    ...Fonts.medium,
+    fontSize: 16,
+    lineHeight: 22,
+    marginTop: 2,
+  },
+  duetPrimaryRow: {
+    paddingRight: 28,
+  },
+  duetSecondaryRow: {
+    paddingLeft: 28,
+  },
+  rightAlignedText: {
+    textAlign: "right",
   },
   pressedLine: {
     opacity: 0.6,
@@ -225,5 +456,16 @@ const styles = StyleSheet.create({
     ...Fonts.semiBold,
     fontSize: 20,
     lineHeight: 30,
+  },
+  bgPlainText: {
+    ...Fonts.medium,
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  plainRow: {
+    paddingVertical: 4,
+  },
+  plainGap: {
+    height: 20,
   },
 });
