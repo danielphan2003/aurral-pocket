@@ -4,6 +4,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Text as RNText,
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
@@ -363,9 +364,9 @@ function WordSpans({
     return (
       <>
         {words.map((word, index) => (
-          <Text key={index} style={{ color: textColor }}>
+          <RNText key={index} style={{ color: textColor }}>
             {word.value}
-          </Text>
+          </RNText>
         ))}
       </>
     );
@@ -388,7 +389,7 @@ function WordSpans({
             : UPCOMING_WORD_OPACITY;
 
         return (
-          <Text
+          <RNText
             key={index}
             style={{
               color: isCurrent ? accentColor : textColor,
@@ -396,7 +397,7 @@ function WordSpans({
             }}
           >
             {word.value}
-          </Text>
+          </RNText>
         );
       })}
     </>

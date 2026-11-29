@@ -112,11 +112,17 @@ jobs:
                 throw new Error("Expected signingConfigs block in android/app/build.gradle");
               }
               gradle = gradle.replace("signingConfigs {\n", `signingConfigs {\n${releaseConfig}`);
-              const releaseBlockRe = /(release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/;
-              if (!releaseBlockRe.test(gradle)) {
+              const btIdx = gradle.indexOf("buildTypes {");
+              if (btIdx === -1) {
+                throw new Error("Expected buildTypes block in android/app/build.gradle");
+              }
+              const beforeBt = gradle.slice(0, btIdx);
+              const fromBt = gradle.slice(btIdx);
+              const releaseBlockRe = /(\brelease\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/;
+              if (!releaseBlockRe.test(fromBt)) {
                 throw new Error("Expected release buildType using signingConfigs.debug in android/app/build.gradle");
               }
-              gradle = gradle.replace(releaseBlockRe, "$1signingConfig signingConfigs.release");
+              gradle = beforeBt + fromBt.replace(releaseBlockRe, "$1signingConfig signingConfigs.release");
               fs.writeFileSync(file, gradle);
             '
             echo "Configured release keystore signing"
@@ -130,6 +136,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SHAZAM_DEVELOPER_TOKEN: ${{ secrets.SHAZAM_DEVELOPER_TOKEN }}
         run: ./gradlew assembleRelease --no-daemon
 
       - name: Prepare APK artifact
@@ -156,4 +163,10 @@ jobs:
         if: ${{ env.TAG != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${TAG}" "${{ steps.apk.outputs.name }}" --clobber
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "release" ] && [ -n "${EXPO_TOKEN}" ]; then
+            echo "Skipping release upload because EXPO_TOKEN is set for android-apk.yml"
+            exit 0
+          fi
+          gh release upload "${TAG}" "${{ steps.apk.outputs.name }}" --clobber

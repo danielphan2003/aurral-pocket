@@ -136,17 +136,3 @@ export function primaryAgentOf(lines: readonly LyricLine[]) {
   if (!hasMultiple) return null;
   return primary ?? firstAny;
 }
-
-/**
- * True when `lines` represent a multi-voice duet and `agent` belongs to a
- * secondary voice (aligned to the opposite side from the primary voice).
- */
-export function isSecondaryAgent(
-  lines: readonly LyricLine[],
-  agent: string | undefined,
-) {
-  const id = agent?.trim();
-  if (!id) return false;
-  const primary = primaryAgentOf(lines);
-  return primary !== null && id !== primary;
-}

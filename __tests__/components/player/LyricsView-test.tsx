@@ -152,12 +152,15 @@ describe("LyricsView", () => {
 
     expect(pastStyle.color).toBe(PlayerColors.dark.text);
     expect(pastStyle.opacity).toBe(1);
+    expect(pastStyle.fontSize).toBeUndefined();
 
     expect(activeStyle.color).toBe(PlayerColors.dark.brand);
     expect(activeStyle.opacity).toBeCloseTo(0.89, 2);
+    expect(activeStyle.fontSize).toBeUndefined();
 
     expect(upcomingStyle.color).toBe(PlayerColors.dark.text);
     expect(upcomingStyle.opacity).toBeCloseTo(0.42, 2);
+    expect(upcomingStyle.fontSize).toBeUndefined();
   });
 
   it("snaps active word opacity to 1 when reduceMotion is enabled", async () => {

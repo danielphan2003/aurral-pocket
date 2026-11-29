@@ -3,7 +3,6 @@ import {
   activeWordIndex,
   hasWordTiming,
   isLineWithinWindow,
-  isSecondaryAgent,
   lyricsLookupFor,
   primaryAgentOf,
   wordProgress,
@@ -190,19 +189,17 @@ describe("wordProgress", () => {
   });
 });
 
-describe("isSecondaryAgent and primaryAgentOf", () => {
-  it("returns false for solo or unattributed lyrics", () => {
+describe("primaryAgentOf", () => {
+  it("returns null for solo or unattributed lyrics", () => {
     const solo: LyricLine[] = [
       { start: 1000, value: "Line 1", agent: "v1" },
       { start: 2000, value: "Line 2", agent: "v1" },
       { start: 3000, value: "Line 3" },
     ];
     expect(primaryAgentOf(solo)).toBeNull();
-    expect(isSecondaryAgent(solo, "v1")).toBe(false);
-    expect(isSecondaryAgent(solo, undefined)).toBe(false);
   });
 
-  it("identifies secondary voices in multi-voice duets", () => {
+  it("identifies the primary voice in multi-voice duets", () => {
     const duet: LyricLine[] = [
       { start: 1000, value: "Lead line", agent: "v1" },
       { start: 2000, value: "Answer line", agent: "v2" },
@@ -210,10 +207,6 @@ describe("isSecondaryAgent and primaryAgentOf", () => {
       { start: 4000, value: "Unattributed" },
     ];
     expect(primaryAgentOf(duet)).toBe("v1");
-    expect(isSecondaryAgent(duet, "v1")).toBe(false);
-    expect(isSecondaryAgent(duet, "v2")).toBe(true);
-    expect(isSecondaryAgent(duet, "v3")).toBe(true);
-    expect(isSecondaryAgent(duet, undefined)).toBe(false);
   });
 
   it("prefers the first non-background agent as primary when an intro ad-lib comes first", () => {
@@ -223,7 +216,5 @@ describe("isSecondaryAgent and primaryAgentOf", () => {
       { start: 2000, value: "Second verse", agent: "v2" },
     ];
     expect(primaryAgentOf(introBg)).toBe("v1");
-    expect(isSecondaryAgent(introBg, "v1")).toBe(false);
-    expect(isSecondaryAgent(introBg, "v2")).toBe(true);
   });
 });

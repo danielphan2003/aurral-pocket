@@ -11,6 +11,8 @@ class ShazamModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("Shazam")
 
+    Constants("isAvailable" to false)
+
     Events("onMatch", "onNoMatch", "onError", "onLevel")
 
     AsyncFunction("startListening") { _: String? ->
