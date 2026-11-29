@@ -137,7 +137,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           SHAZAM_DEVELOPER_TOKEN: ${{ secrets.SHAZAM_DEVELOPER_TOKEN }}
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Prepare APK artifact
         id: apk
